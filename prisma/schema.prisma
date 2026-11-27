@@ -1,0 +1,924 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum Role {
+  SUPER_ADMIN
+  ORG_ADMIN
+  CISO
+  RISK_ANALYST
+  COMPLIANCE_OFFICER
+  ASSET_OWNER
+  AUDITOR
+  VIEWER
+}
+
+enum AssetType {
+  INFORMATION
+  SOFTWARE
+  HARDWARE
+  SERVICE
+  PEOPLE
+  FACILITY
+  OTHER
+}
+
+enum AssetClassification {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+enum AssetStatus {
+  ACTIVE
+  INACTIVE
+  DECOMMISSIONED
+  UNDER_REVIEW
+}
+
+enum RiskLevel {
+  VERY_LOW
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RiskStatus {
+  IDENTIFIED
+  UNDER_ANALYSIS
+  TREATED
+  ACCEPTED
+  CLOSED
+  MONITORING
+}
+
+enum TreatmentType {
+  ACCEPT
+  MITIGATE
+  TRANSFER
+  AVOID
+}
+
+enum TreatmentStatus {
+  PLANNED
+  IN_PROGRESS
+  IMPLEMENTED
+  VERIFIED
+  CANCELLED
+}
+
+enum ObjectiveStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ControlStatus {
+  PLANNED
+  PARTIAL
+  IMPLEMENTED
+  NOT_APPLICABLE
+}
+
+enum MaturityLevel {
+  L0_NOT_EXISTING
+  L1_INITIAL
+  L2_REPEATABLE
+  L3_DEFINED
+  L4_MANAGED
+  L5_OPTIMIZING
+}
+
+enum ComplianceStatus {
+  COMPLIANT
+  PARTIALLY_COMPLIANT
+  NON_COMPLIANT
+  NOT_APPLICABLE
+  NOT_ASSESSED
+}
+
+enum EvaluationPeriod {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  SEMIANNUAL
+  ANNUAL
+}
+
+enum EvidenceType {
+  DOCUMENT
+  SCREENSHOT
+  REPORT
+  POLICY
+  PROCEDURE
+  CERTIFICATE
+  OTHER
+}
+
+enum GapType {
+  DOCUMENTAL
+  TECHNOLOGICAL
+  PROCESSUAL
+}
+
+enum GapStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+// ============================================================
+// MULTI-TENANCY: ORGANIZATION
+// ============================================================
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  nif       String?  @unique
+  sector    String?
+  address   String?
+  logoUrl   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users                  UserOrganization[]
+  strategicObjectives    StrategicObjective[]
+  assetCategories        AssetCategory[]
+  assets                 Asset[]
+  threatCategories       ThreatCategory[]
+  threats                Threat[]
+  vulnerabilities        Vulnerability[]
+  riskAssessments        RiskAssessment[]
+  frameworkSubscriptions OrganizationFramework[]
+  organizationalControls OrganizationalControl[]
+  complianceAssessments  ComplianceAssessment[]
+  auditLogs              AuditLog[]
+  suppliers                       Supplier[]
+  supplierQuestionnaires          SupplierQuestionnaire[]
+  supplierAssessments             SupplierAssessment[]
+  cyberObjectiveEvaluations       CyberObjectiveEvaluation[]
+  controlApplicabilities          FrameworkControlApplicability[]
+  controlGaps                     ControlGap[]
+  iamUsers                        IamUser[]
+  assetAccesses                   AssetAccess[]
+  accessLogs                      AccessLog[]
+
+  @@map("organizations")
+}
+
+// ============================================================
+// AUTH & USERS (NextAuth compatible)
+// ============================================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts             Account[]
+  sessions             Session[]
+  organizations        UserOrganization[]
+  ownedAssets          Asset[]                 @relation("AssetOwner")
+  riskAssessmentsOwned RiskAssessment[]        @relation("RiskOwner")
+  riskTreatmentsOwned  RiskTreatment[]         @relation("TreatmentResponsible")
+  controlsOwned        OrganizationalControl[] @relation("ControlOwner")
+  auditLogs            AuditLog[]
+  supplierAssessments         SupplierAssessment[]    @relation("SupplierAssessor")
+  cyberObjectiveEvaluations   CyberObjectiveEvaluation[] @relation("EvaluationCreator")
+  performedAccessLogs         AccessLog[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model UserOrganization {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  role           Role     @default(VIEWER)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@map("user_organizations")
+}
+
+// ============================================================
+// GOVERNANCE MODULE
+// ============================================================
+
+model StrategicObjective {
+  id             String          @id @default(cuid())
+  organizationId String
+  code           String?
+  title          String
+  description    String?
+  owner          String?
+  status         ObjectiveStatus @default(DRAFT)
+  startDate      DateTime?
+  endDate        DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization            Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  cybersecurityObjectives CybersecurityObjective[]
+
+  @@map("strategic_objectives")
+}
+
+model CybersecurityObjective {
+  id             String          @id @default(cuid())
+  organizationId String
+  code           String?
+  title          String
+  description    String?
+  owner          String?
+  status         ObjectiveStatus @default(DRAFT)
+  kpi              String?
+  target           String?
+  evaluationPeriod EvaluationPeriod?
+  nextReviewAt     DateTime?
+  startDate        DateTime?
+  endDate          DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  strategicObjectives StrategicObjective[]
+  evaluations         CyberObjectiveEvaluation[]
+
+  @@map("cybersecurity_objectives")
+}
+
+model CyberObjectiveEvaluation {
+  id                       String   @id @default(cuid())
+  cybersecurityObjectiveId String
+  organizationId           String
+  evaluatedAt              DateTime
+  period                   String?
+  indicator                String
+  notes                    String?
+  createdById              String
+  createdAt                DateTime @default(now())
+
+  cybersecurityObjective CybersecurityObjective @relation(fields: [cybersecurityObjectiveId], references: [id], onDelete: Cascade)
+  organization           Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy              User                   @relation("EvaluationCreator", fields: [createdById], references: [id])
+
+  @@index([cybersecurityObjectiveId])
+  @@index([organizationId])
+  @@map("cyber_objective_evaluations")
+}
+
+model AssetCategory {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assets       Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id              String              @id @default(cuid())
+  organizationId  String
+  categoryId      String?
+  ownerId         String
+  supplierId      String?
+  code            String?
+  name            String
+  tags            String[]
+  description     String?
+  type            AssetType
+  classification  AssetClassification @default(INTERNAL)
+  status          AssetStatus         @default(ACTIVE)
+  location        String?
+  value           String?
+  criticality     Int                 @default(3)
+  manageAccess    Boolean             @default(false)
+  version         String?
+  documentationUrl String?
+  acquisitionDate DateTime?
+  reviewDate      DateTime?
+  notes           String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category        AssetCategory?  @relation(fields: [categoryId], references: [id])
+  owner           User            @relation("AssetOwner", fields: [ownerId], references: [id])
+  supplier        Supplier?       @relation(fields: [supplierId], references: [id])
+  riskAssessments RiskAssessment[]
+  assetAccesses   AssetAccess[]
+
+  @@map("assets")
+}
+
+// ============================================================
+// RISK MODULE (ISO 27005)
+// ============================================================
+
+model ThreatCategory {
+  id             String   @id @default(cuid())
+  organizationId String?
+  name           String
+  description    String?
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization?  @relation(fields: [organizationId], references: [id])
+  threats      Threat[]
+
+  @@map("threat_categories")
+}
+
+model Threat {
+  id             String   @id @default(cuid())
+  organizationId String?
+  categoryId     String?
+  name           String
+  description    String?
+  source         String?
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization?    @relation(fields: [organizationId], references: [id])
+  category        ThreatCategory?  @relation(fields: [categoryId], references: [id])
+  riskAssessments RiskAssessment[]
+
+  @@map("threats")
+}
+
+model Vulnerability {
+  id             String   @id @default(cuid())
+  organizationId String?
+  name           String
+  description    String?
+  cveId          String?
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization    Organization?    @relation(fields: [organizationId], references: [id])
+  riskAssessments RiskAssessment[]
+
+  @@map("vulnerabilities")
+}
+
+model RiskAssessment {
+  id              String     @id @default(cuid())
+  organizationId  String
+  assetId         String
+  threatId        String?
+  vulnerabilityId String?
+  ownerId         String
+  code            String?
+  title           String
+  description     String?
+
+  probability   Int       @default(3)
+  impact        Int       @default(3)
+  riskScore     Int       @default(9)
+  riskLevel     RiskLevel @default(MEDIUM)
+
+  residualProbability Int?
+  residualImpact      Int?
+  residualRiskScore   Int?
+  residualRiskLevel   RiskLevel?
+
+  residualTreatmentType  TreatmentType?
+  residualCommunicatedAt DateTime?
+  residualCommunicatedTo String?
+
+  status        RiskStatus @default(IDENTIFIED)
+  detectionDate DateTime   @default(now())
+  reviewDate    DateTime?
+  notes         String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  asset         Asset          @relation(fields: [assetId], references: [id])
+  threat        Threat?        @relation(fields: [threatId], references: [id])
+  vulnerability Vulnerability? @relation(fields: [vulnerabilityId], references: [id])
+  owner         User           @relation("RiskOwner", fields: [ownerId], references: [id])
+  treatments    RiskTreatment[]
+
+  @@map("risk_assessments")
+}
+
+model RiskTreatment {
+  id               String          @id @default(cuid())
+  riskAssessmentId String
+  responsibleId    String
+  treatmentType    TreatmentType
+  title            String
+  description      String?
+  cost             Float?
+  deadline         DateTime?
+  sharepointUrl    String?
+  status           TreatmentStatus @default(PLANNED)
+  completedAt      DateTime?
+  notes            String?
+  // Risco residual esperado após implementação do tratamento
+  residualProbability Int?
+  residualImpact      Int?
+  residualRiskScore   Int?
+  residualRiskLevel   RiskLevel?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  riskAssessment RiskAssessment @relation(fields: [riskAssessmentId], references: [id], onDelete: Cascade)
+  responsible    User           @relation("TreatmentResponsible", fields: [responsibleId], references: [id])
+
+  @@map("risk_treatments")
+}
+
+// ============================================================
+// COMPLIANCE MODULE
+// ============================================================
+
+model ComplianceFramework {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  version     String?
+  description String?
+  publisher   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  domains                FrameworkDomain[]
+  organizationFrameworks OrganizationFramework[]
+
+  @@map("compliance_frameworks")
+}
+
+model FrameworkDomain {
+  id          String   @id @default(cuid())
+  frameworkId String
+  code        String
+  name        String
+  description String?
+  order       Int      @default(0)
+
+  framework ComplianceFramework @relation(fields: [frameworkId], references: [id], onDelete: Cascade)
+  controls  FrameworkControl[]
+
+  @@map("framework_domains")
+}
+
+model FrameworkControl {
+  id          String  @id @default(cuid())
+  domainId    String
+  code        String
+  title       String
+  description String?
+  guidance    String?
+  isMandatory Boolean @default(true)
+  isActive    Boolean @default(true)
+  order       Int     @default(0)
+
+  domain           FrameworkDomain                  @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  mappings         ControlMapping[]
+  applicabilities  FrameworkControlApplicability[]
+  gaps             ControlGap[]
+
+  @@map("framework_controls")
+}
+
+model OrganizationFramework {
+  id             String   @id @default(cuid())
+  organizationId String
+  frameworkId    String
+  isActive       Boolean  @default(true)
+  adoptedAt      DateTime @default(now())
+  scope          String?
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  framework    ComplianceFramework @relation(fields: [frameworkId], references: [id])
+
+  @@unique([organizationId, frameworkId])
+  @@map("organization_frameworks")
+}
+
+model OrganizationalControl {
+  id             String        @id @default(cuid())
+  organizationId String
+  ownerId        String
+  code           String?
+  title          String
+  description    String?
+  controlType    String?
+  status         ControlStatus @default(PLANNED)
+  maturityLevel  MaturityLevel @default(L1_INITIAL)
+  implementedAt  DateTime?
+  reviewDate     DateTime?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner        User         @relation("ControlOwner", fields: [ownerId], references: [id])
+  mappings     ControlMapping[]
+  evidence     Evidence[]
+
+  @@map("organizational_controls")
+}
+
+model ControlMapping {
+  id                      String           @id @default(cuid())
+  organizationalControlId String
+  frameworkControlId      String
+  complianceStatus        ComplianceStatus @default(NOT_ASSESSED)
+  notes                   String?
+  assessedAt              DateTime?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  organizationalControl OrganizationalControl @relation(fields: [organizationalControlId], references: [id], onDelete: Cascade)
+  frameworkControl      FrameworkControl      @relation(fields: [frameworkControlId], references: [id])
+
+  @@unique([organizationalControlId, frameworkControlId])
+  @@map("control_mappings")
+}
+
+model Evidence {
+  id                      String       @id @default(cuid())
+  organizationalControlId String
+  title                   String
+  description             String?
+  evidenceType            EvidenceType @default(DOCUMENT)
+  fileUrl                 String?
+  fileName                String?
+  collectedAt             DateTime?
+  expiresAt               DateTime?
+  createdAt               DateTime     @default(now())
+
+  organizationalControl OrganizationalControl @relation(fields: [organizationalControlId], references: [id], onDelete: Cascade)
+
+  @@map("evidence")
+}
+
+model ComplianceAssessment {
+  id             String   @id @default(cuid())
+  organizationId String
+  frameworkId    String?
+  title          String
+  description    String?
+  assessedAt     DateTime @default(now())
+  assessedBy     String?
+  score          Float?
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("compliance_assessments")
+}
+
+model FrameworkControlApplicability {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  frameworkControlId String
+  isApplicable       Boolean  @default(true)
+  justification      String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  frameworkControl FrameworkControl @relation(fields: [frameworkControlId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, frameworkControlId])
+  @@map("framework_control_applicabilities")
+}
+
+model ControlGap {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  frameworkControlId String
+  type               GapType
+  description        String?
+  responsibleEmail   String?
+  dueDate            DateTime?
+  status             GapStatus @default(OPEN)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  frameworkControl FrameworkControl @relation(fields: [frameworkControlId], references: [id], onDelete: Cascade)
+
+  @@map("control_gaps")
+}
+
+// ============================================================
+// SUPPLIER ASSESSMENT MODULE
+// ============================================================
+
+enum SupplierCriticality {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum SupplierStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum SupplierAssessmentStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Supplier {
+  id             String              @id @default(cuid())
+  organizationId String
+  name           String
+  nif            String?
+  email          String?
+  phone          String?
+  website        String?
+  sector         String?
+  criticality            SupplierCriticality @default(MEDIUM)
+  status                 SupplierStatus      @default(ACTIVE)
+  notes                  String?
+  requiresRiskAssessment Boolean             @default(false)
+  requiresNda            Boolean             @default(false)
+  documentationUrl       String?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assessments  SupplierAssessment[]
+  assets       Asset[]
+
+  @@index([organizationId])
+  @@map("suppliers")
+}
+
+model SupplierQuestionnaire {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  fileName       String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  questions    SupplierQuestion[]
+  assessments  SupplierAssessment[]
+
+  @@index([organizationId])
+  @@map("supplier_questionnaires")
+}
+
+model SupplierQuestion {
+  id              String  @id @default(cuid())
+  questionnaireId String
+  num             Int
+  weight          Float
+  text            String
+
+  questionnaire SupplierQuestionnaire    @relation(fields: [questionnaireId], references: [id], onDelete: Cascade)
+  options       SupplierQuestionOption[]
+  answers       SupplierAssessmentAnswer[]
+
+  @@index([questionnaireId])
+  @@map("supplier_questions")
+}
+
+model SupplierQuestionOption {
+  id         String @id @default(cuid())
+  questionId String
+  label      String
+  score      Float
+  order      Int    @default(0)
+
+  question SupplierQuestion          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answers  SupplierAssessmentAnswer[]
+
+  @@index([questionId])
+  @@map("supplier_question_options")
+}
+
+model SupplierAssessment {
+  id              String                   @id @default(cuid())
+  supplierId      String
+  questionnaireId String
+  organizationId  String
+  assessedById    String
+  score           Float?
+  status          SupplierAssessmentStatus @default(IN_PROGRESS)
+  notes           String?
+  completedAt     DateTime?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  supplier      Supplier              @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  questionnaire SupplierQuestionnaire @relation(fields: [questionnaireId], references: [id])
+  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assessedBy    User                  @relation("SupplierAssessor", fields: [assessedById], references: [id])
+  answers       SupplierAssessmentAnswer[]
+
+  @@index([supplierId])
+  @@index([organizationId])
+  @@map("supplier_assessments")
+}
+
+model SupplierAssessmentAnswer {
+  id           String @id @default(cuid())
+  assessmentId String
+  questionId   String
+  optionId     String
+
+  assessment SupplierAssessment     @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  question   SupplierQuestion       @relation(fields: [questionId], references: [id])
+  option     SupplierQuestionOption @relation(fields: [optionId], references: [id])
+
+  @@unique([assessmentId, questionId])
+  @@index([assessmentId])
+  @@map("supplier_assessment_answers")
+}
+
+// ============================================================
+// IAM — USER REGISTRY & ASSET ACCESS
+// ============================================================
+
+enum AccessProfile {
+  LIMITED
+  NORMAL
+  MANAGER
+  ADMIN
+}
+
+enum AccessAction {
+  GRANT
+  REVOKE
+}
+
+model IamUser {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  email          String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accesses     AssetAccess[]
+  accessLogs   AccessLog[]
+
+  @@unique([organizationId, email])
+  @@index([organizationId])
+  @@map("iam_users")
+}
+
+model AssetAccess {
+  id             String        @id @default(cuid())
+  organizationId String
+  iamUserId      String
+  assetId        String
+  profile        AccessProfile @default(NORMAL)
+  hasMfa         Boolean       @default(false)
+  riskLevel      RiskLevel     @default(LOW)
+  observations   String?
+  isActive       Boolean       @default(true)
+  grantedAt      DateTime      @default(now())
+  revokedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  iamUser      IamUser      @relation(fields: [iamUserId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([iamUserId, assetId])
+  @@index([organizationId])
+  @@index([assetId])
+  @@map("asset_accesses")
+}
+
+model AccessLog {
+  id             String        @id @default(cuid())
+  organizationId String
+  performedById  String
+  iamUserId      String
+  assetId        String
+  action         AccessAction
+  profile        AccessProfile?
+  hasMfa         Boolean?
+  riskLevel      RiskLevel?
+  observations   String?
+  performedAt    DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  performedBy   User         @relation(fields: [performedById], references: [id])
+  iamUser       IamUser      @relation(fields: [iamUserId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, performedAt])
+  @@index([iamUserId])
+  @@index([assetId])
+  @@map("access_logs")
+}
+
+// ============================================================
+// AUDIT LOG
+// ============================================================
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  action         String
+  entity         String
+  entityId       String?
+  oldValues      Json?
+  newValues      Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}

@@ -1,0 +1,11 @@
+﻿1;20;Já fez algum assessment de Cibersegurança nos ultimos 2 anos?;(sim,parcial,não);(100;50;0)
+2;15;Possui processo formal de gestão de vulnerabilidades;(sim,parcial,não);(100;50;0)
+3;10;Disponibiliza atualizações/patches de segurança para os produtos?(sim,não);(100;0)
+4;10;Avalia riscos dos seus próprios fornecedores/subcontratados;(sim,parcial,não);(100;50;0)
+5;10;Tem política formal de segurança da informação?;(sim,parcial,não);(100;50;0)
+6;10;Realiza testes de segurança aos produtos (pentest, code review, etc.)?;(100;0)
+7;10;Possui plano de continuidade de negócio e recuperação de desastre;(sim,não);(100;0)
+8;5;Implementa SPF no domínio e tem DMARC com política de rejeição ou quarentena?;(sim,não);(100;0)
+9;5;Utiliza certificados TLS válidos e atualizados (e suporta apenas versões seguras de SSL/TLS);(sim,não);(100;0)
+10;5;Possui cabeçalhos de segurança HTTP configurados (CSP, X-Frame-Options, etc.);(sim,não);(100;0)
+
